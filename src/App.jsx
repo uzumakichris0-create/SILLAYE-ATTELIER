@@ -7,7 +7,7 @@ import {
 
 // ---------------------------------------------------------------
 // À PERSONNALISER AVANT MISE EN LIGNE :
-const WHATSAPP_NUMBER = "225797203224"; // numéro WhatsApp de l'atelier (format international, sans +)
+const WHATSAPP_NUMBER = "2250797203224"; // numéro WhatsApp de l'atelier (format international, sans +)
 const PRIX_ATELIER = "25 000 FCFA";
 const ACOMPTE = "5 000 FCFA";
 const ADMIN_PASSWORD = "sillage2026"; // mot de passe temporaire pour l'espace atelier
