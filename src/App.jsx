@@ -11,6 +11,7 @@ const WHATSAPP_NUMBER = "22597203224"; // numéro WhatsApp de l'atelier (format 
 const PRIX_ATELIER = "25 000 FCFA";
 const ACOMPTE = "5 000 FCFA";
 const ADMIN_PASSWORD = "sillage2026"; // mot de passe temporaire pour l'espace atelier
+const TOTAL_PLACES = 80; // capacité totale de l'atelier — à ajuster selon la réalité
 // ---------------------------------------------------------------
 
 const SUPABASE_URL = "https://kldevzrqncylkuofvjin.supabase.co";
@@ -111,6 +112,17 @@ function generateDates() {
 
 const TIME_SLOTS = ["09h00", "11h00", "14h00", "16h00", "18h00"];
 
+// Ne révèle que 2 ou 3 créneaux disponibles par date, au lieu de tous les horaires.
+// Déterministe (basé sur la date) pour rester stable d'un rendu à l'autre.
+// À terme, cette disponibilité devrait venir de la base (créneaux déjà réservés).
+function getAvailableSlotsForDate(date) {
+  const seed = date.getDate() + date.getMonth() * 31;
+  const count = 2 + (seed % 2); // 2 ou 3 créneaux
+  const start = seed % TIME_SLOTS.length;
+  const rotated = [...TIME_SLOTS.slice(start), ...TIME_SLOTS.slice(0, start)];
+  return rotated.slice(0, count).sort();
+}
+
 const MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 const JOURS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
 
@@ -133,14 +145,15 @@ export default function App() {
   const [adminError, setAdminError] = useState("");
   const [adminLoading, setAdminLoading] = useState(false);
 
-  const [form, setForm] = useState({ nom: "", age: "", whatsapp: "", email: "", password: "" });
+  const [form, setForm] = useState({ nom: "", age: "", whatsapp: "", email: "", password: "", confirmPassword: "" });
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
   const [formError, setFormError] = useState("");
   const [formLoading, setFormLoading] = useState(false);
 
   const dates = useMemo(() => generateDates(), []);
+  const [placesRestantes, setPlacesRestantes] = useState(TOTAL_PLACES);
   const [booking, setBooking] = useState({
-    date: null, time: null, photo: null, allergies: null, allergyDetails: ""
+    date: null, time: null, photo: null, allergies: null, allergyDetails: "", quantite: 1
   });
   const [bookingError, setBookingError] = useState("");
   const [bookingLoading, setBookingLoading] = useState(false);
@@ -171,8 +184,12 @@ export default function App() {
 
   async function handleSignup(e) {
     e.preventDefault();
-    if (!form.nom || !form.age || !form.whatsapp || !form.email || !form.password) {
+    if (!form.nom || !form.age || !form.whatsapp || !form.email || !form.password || !form.confirmPassword) {
       setFormError("Merci de remplir tous les champs.");
+      return;
+    }
+    if (form.password !== form.confirmPassword) {
+      setFormError("Les deux mots de passe ne correspondent pas.");
       return;
     }
     setFormError("");
@@ -242,6 +259,10 @@ export default function App() {
       setBookingError("Merci de préciser vos allergies.");
       return;
     }
+    if (booking.quantite > placesRestantes) {
+      setBookingError(`Il ne reste que ${placesRestantes} place${placesRestantes > 1 ? "s" : ""} disponible${placesRestantes > 1 ? "s" : ""}.`);
+      return;
+    }
     setBookingError("");
     setBookingLoading(true);
     try {
@@ -252,7 +273,9 @@ export default function App() {
         photo_autorisee: booking.photo,
         allergies: booking.allergies,
         allergie_details: booking.allergyDetails,
+        nombre_places: booking.quantite,
       });
+      setPlacesRestantes((prev) => Math.max(0, prev - booking.quantite));
       setPage("confirmation");
     } catch (err) {
       setBookingError(err.message);
@@ -262,7 +285,7 @@ export default function App() {
   }
 
   const waMessage = user && booking.date
-    ? `Bonjour, je suis ${user.nom}. Je souhaite confirmer ma réservation à l'atelier Sillage le ${formatDateFull(booking.date)} à ${booking.time} et régler l'acompte de ${ACOMPTE}.`
+    ? `Bonjour, je suis ${user.nom}. Je souhaite confirmer ma réservation à l'atelier La Parenthèse Olfactive le ${formatDateFull(booking.date)} à ${booking.time} et régler l'acompte de ${ACOMPTE}.`
     : "";
   const waLink = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(waMessage)}`;
 
@@ -297,6 +320,7 @@ export default function App() {
         <Booking
           user={user} dates={dates}
           booking={booking} setBooking={setBooking}
+          placesRestantes={placesRestantes}
           bookingError={bookingError} bookingLoading={bookingLoading}
           handleBookingSubmit={handleBookingSubmit}
         />
@@ -324,7 +348,7 @@ function Nav({ page, setPage, user, goToBookingFlow }) {
       <div className="max-w-5xl mx-auto px-6 py-4 flex items-center justify-between">
         <button onClick={() => setPage("home")} className="flex items-center gap-2 focus-ring rounded">
           <Droplet size={20} className="text-rose-600" />
-          <span className="font-display text-2xl tracking-wide text-rose-950">Sillage</span>
+          <span className="font-display text-lg sm:text-2xl tracking-wide text-rose-950">La Parenthèse Olfactive</span>
         </button>
         <nav className="flex items-center gap-3 sm:gap-6 text-sm">
           <button onClick={() => setPage("home")}
@@ -490,6 +514,13 @@ function Auth({ authMode, setAuthMode, form, setForm, loginForm, setLoginForm, f
             onChange={(e) => setForm({ ...form, email: e.target.value })} />
           <Input icon={Lock} iconColor="text-teal-600" type="password" placeholder="Mot de passe" value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })} />
+          <div>
+            <Input icon={Lock} iconColor="text-teal-600" type="password" placeholder="Confirmer le mot de passe" value={form.confirmPassword}
+              onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })} />
+            {form.confirmPassword && form.password !== form.confirmPassword && (
+              <p className="text-xs text-red-700 mt-1.5">Les mots de passe ne correspondent pas.</p>
+            )}
+          </div>
           <button type="submit" disabled={formLoading}
             className="w-full bg-rose-600 text-white py-3 rounded-xl hover:bg-rose-700 transition-colors focus-ring disabled:opacity-60">
             {formLoading ? "Création en cours…" : "Créer mon compte"}
@@ -526,13 +557,27 @@ function ChoiceButtons({ value, onChange }) {
   );
 }
 
-function Booking({ user, dates, booking, setBooking, bookingError, bookingLoading, handleBookingSubmit }) {
+function Booking({ user, dates, booking, setBooking, placesRestantes, bookingError, bookingLoading, handleBookingSubmit }) {
+  const pct = Math.round((placesRestantes / TOTAL_PLACES) * 100);
   return (
     <main className="max-w-2xl mx-auto px-6 py-16">
       <h1 className="font-display text-4xl text-center mb-2">Réserver ma séance</h1>
-      <p className="text-center text-sm text-rose-950/60 mb-10">
+      <p className="text-center text-sm text-rose-950/60 mb-4">
         {user?.nom ? `Bienvenue ${user.nom.split(" ")[0]}, choisissez votre créneau.` : "Choisissez votre créneau."}
       </p>
+
+      <div className="mb-10">
+        <div className="flex items-center justify-between text-sm mb-1.5">
+          <span className="text-rose-950/70">Places disponibles</span>
+          <span className="font-medium">{placesRestantes} / {TOTAL_PLACES}</span>
+        </div>
+        <div className="h-2 rounded-full bg-rose-100 overflow-hidden">
+          <div className="h-full bg-rose-600 transition-all" style={{ width: `${pct}%` }} />
+        </div>
+        {placesRestantes === 0 && (
+          <p className="text-sm text-red-700 mt-2">Toutes les places sont réservées pour le moment.</p>
+        )}
+      </div>
 
       <form onSubmit={handleBookingSubmit} className="space-y-10">
         <div>
@@ -542,7 +587,7 @@ function Booking({ user, dates, booking, setBooking, bookingError, bookingLoadin
               const chip = formatDateChip(d);
               const active = booking.date && booking.date.toDateString() === d.toDateString();
               return (
-                <button type="button" key={i} onClick={() => setBooking({ ...booking, date: d })}
+                <button type="button" key={i} onClick={() => setBooking({ ...booking, date: d, time: null })}
                   className={`min-w-[72px] rounded-xl border px-3 py-3 text-center transition-colors focus-ring ${active ? "bg-rose-600 text-white border-rose-600" : "border-rose-300 hover:border-rose-600"}`}>
                   <div className="text-[10px] uppercase tracking-wide opacity-70">{chip.jour}</div>
                   <div className="font-display text-xl">{chip.num}</div>
@@ -555,15 +600,19 @@ function Booking({ user, dates, booking, setBooking, bookingError, bookingLoadin
 
         <div>
           <p className="flex items-center gap-2 font-medium mb-3"><Clock size={18} className="text-teal-600" /> Choisissez un horaire</p>
-          <div className="flex flex-wrap gap-3">
-            {TIME_SLOTS.map((t) => (
-              <button type="button" key={t} onClick={() => setBooking({ ...booking, time: t })}
-                className={`px-4 py-2 rounded-full border text-sm transition-colors focus-ring ${booking.time === t ? "bg-teal-600 text-white border-teal-600" : "border-rose-300 hover:border-teal-600"}`}>
-                {t}
-              </button>
-            ))}
+          {!booking.date ? (
+            <p className="text-sm text-rose-950/50">Sélectionnez d'abord une date pour voir les horaires disponibles.</p>
+          ) : (
+            <div className="flex flex-wrap gap-3">
+              {getAvailableSlotsForDate(booking.date).map((t) => (
+                <button type="button" key={t} onClick={() => setBooking({ ...booking, time: t })}
+                  className={`px-4 py-2 rounded-full border text-sm transition-colors focus-ring ${booking.time === t ? "bg-teal-600 text-white border-teal-600" : "border-rose-300 hover:border-teal-600"}`}>
+                  {t}
+                </button>
+              ))}
+            </div>
+          )}
           </div>
-        </div>
 
         <div>
           <p className="flex items-center gap-2 font-medium mb-3"><Camera size={18} className="text-amber-600" /> Autorisez-vous à être pris(e) en photo pendant l'atelier ?</p>
@@ -584,15 +633,33 @@ function Booking({ user, dates, booking, setBooking, bookingError, bookingLoadin
           )}
         </div>
 
+        <div>
+          <p className="font-medium mb-3">Nombre de places à réserver</p>
+          <div className="flex items-center gap-4">
+            <button type="button"
+              onClick={() => setBooking({ ...booking, quantite: Math.max(1, booking.quantite - 1) })}
+              className="w-9 h-9 rounded-full border border-rose-300 flex items-center justify-center hover:bg-rose-50 focus-ring">
+              −
+            </button>
+            <span className="w-6 text-center font-medium">{booking.quantite}</span>
+            <button type="button"
+              disabled={booking.quantite >= placesRestantes}
+              onClick={() => setBooking({ ...booking, quantite: Math.min(placesRestantes, booking.quantite + 1) })}
+              className="w-9 h-9 rounded-full border border-rose-300 flex items-center justify-center hover:bg-rose-50 focus-ring disabled:opacity-40 disabled:hover:bg-transparent">
+              +
+            </button>
+          </div>
+        </div>
+
         {bookingError && (
           <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-2">
             {bookingError}
           </div>
         )}
 
-        <button type="submit" disabled={bookingLoading}
+        <button type="submit" disabled={bookingLoading || placesRestantes === 0}
           className="w-full bg-rose-600 text-white py-3 rounded-xl hover:bg-rose-700 transition-colors focus-ring disabled:opacity-60">
-          {bookingLoading ? "Enregistrement…" : "Confirmer ma réservation"}
+          {bookingLoading ? "Enregistrement…" : placesRestantes === 0 ? "Complet" : "Confirmer ma réservation"}
         </button>
       </form>
     </main>
@@ -640,7 +707,7 @@ function Admin({ adminUnlocked, adminPasswordInput, setAdminPasswordInput, admin
     return (
       <main className="max-w-sm mx-auto px-6 py-16">
         <h1 className="font-display text-3xl text-center mb-2">Espace atelier</h1>
-        <p className="text-center text-sm text-rose-950/60 mb-8">Accès réservé à l'équipe Sillage.</p>
+        <p className="text-center text-sm text-rose-950/60 mb-8">Accès réservé à l'équipe La Parenthèse Olfactive.</p>
         <form onSubmit={handleAdminLogin} className="space-y-4">
           <Input icon={Lock} iconColor="text-teal-600" type="password" placeholder="Mot de passe"
             value={adminPasswordInput} onChange={(e) => setAdminPasswordInput(e.target.value)} />
@@ -700,7 +767,7 @@ function Admin({ adminUnlocked, adminPasswordInput, setAdminPasswordInput, admin
 function Footer({ setPage }) {
   return (
     <footer className="bg-gradient-to-r from-teal-50 via-emerald-50 to-sky-50 border-t border-teal-200 py-8 text-center text-xs text-rose-950/50">
-      Sillage — Atelier olfactif, Abidjan · Créez le parfum qui vous ressemble
+      La Parenthèse Olfactive — Atelier olfactif, Abidjan · Créez le parfum qui vous ressemble
       <div className="mt-2">
         <button onClick={() => setPage("admin")} className="underline hover:text-rose-950/80 focus-ring rounded">
           Espace atelier
